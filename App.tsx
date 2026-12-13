@@ -1,0 +1,224 @@
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { MicButton } from './src/components/MicButton';
+import { SettingsSheet } from './src/components/SettingsSheet';
+import { distance } from './src/geo';
+import type { Narration } from './src/narrator';
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from './src/settings';
+import { speak, stopSpeaking } from './src/speech';
+import { colors } from './src/theme';
+import { useWalk } from './src/useWalk';
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="light" />
+      <Main />
+    </SafeAreaProvider>
+  );
+}
+
+const KIND_LABEL: Record<Narration['kind'], string> = {
+  fact: 'Fun Fact',
+  detour: 'Umweg-Tipp',
+  answer: 'Antwort',
+  question: 'Du',
+  info: 'Hinweis',
+};
+
+function Main() {
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [showSettings, setShowSettings] = useState(false);
+  const [question, setQuestion] = useState('');
+  const walk = useWalk(settings);
+
+  useEffect(() => {
+    loadSettings().then(setSettings);
+  }, []);
+
+  const updateSettings = (s: Settings) => {
+    setSettings(s);
+    saveSettings(s);
+  };
+
+  const nearby = useMemo(() => {
+    if (!walk.position) return [];
+    return [...walk.pois]
+      .map((p) => ({ p, d: distance(walk.position!, p) }))
+      .filter(({ d }) => d < 600)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 12);
+  }, [walk.pois, walk.position]);
+
+  const send = (text?: string) => {
+    const q = (text ?? question).trim();
+    if (!q) return;
+    setQuestion('');
+    walk.ask(q);
+  };
+
+  const cost = walk.usage.costUsd;
+
+  return (
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right', 'bottom']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>Stadtflüsterer</Text>
+            <Text style={styles.sub} numberOfLines={1}>
+              {walk.ai.label}
+              {cost > 0 ? ` · bisher ${cost < 0.01 ? '< 1 Cent' : `${(cost * 100).toFixed(1).replace('.', ',')} Cent`}` : ''}
+            </Text>
+            {walk.ai.note ? <Text style={styles.note}>{walk.ai.note}</Text> : null}
+          </View>
+          <Pressable onPress={() => setShowSettings(true)} style={styles.iconBtn} accessibilityLabel="Einstellungen">
+            <Text style={styles.iconText}>⚙︎</Text>
+          </Pressable>
+        </View>
+
+        {walk.address ? (
+          <Text style={styles.address} numberOfLines={1}>
+            📍 {walk.address}
+          </Text>
+        ) : null}
+
+        <View style={styles.controls}>
+          <Pressable
+            onPress={walk.walking ? walk.stop : walk.start}
+            style={[styles.startBtn, walk.walking && styles.stopBtn]}
+          >
+            <Text style={styles.startText}>{walk.walking ? 'Spaziergang beenden' : 'Spaziergang starten'}</Text>
+          </Pressable>
+          {walk.walking ? (
+            <View style={styles.quickRow}>
+              <Pressable onPress={walk.whatsHere} style={styles.quick}>
+                <Text style={styles.quickText}>Was ist das hier?</Text>
+              </Pressable>
+              <Pressable onPress={stopSpeaking} style={styles.quick}>
+                <Text style={styles.quickText}>Ruhe bitte</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+
+        {walk.status ? <Text style={styles.status}>{walk.status}</Text> : null}
+
+        {nearby.length ? (
+          <View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+              {nearby.map(({ p, d }) => (
+                <Pressable key={p.id} onPress={() => walk.more(p)} style={styles.chip}>
+                  <Text style={styles.chipText} numberOfLines={1}>
+                    {p.name}
+                  </Text>
+                  <Text style={styles.chipSub}>{Math.round(d / 10) * 10} m</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        <FlatList
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 16, gap: 10 }}
+          data={walk.feed}
+          keyExtractor={(n) => n.id}
+          ListHeaderComponent={walk.busy ? <ActivityIndicator color={colors.accent} style={{ marginBottom: 8 }} /> : undefined}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {walk.walking
+                ? 'Ich schaue mich um … Geh einfach los, ich melde mich, wenn es etwas Spannendes gibt.'
+                : 'Starte einen Spaziergang. Ich erzähle dir dann unterwegs, was es rechts und links zu sehen gibt, und du kannst jederzeit nachfragen.'}
+            </Text>
+          }
+          renderItem={({ item }) => {
+            const poi = item.poiId ? walk.pois.find((p) => p.id === item.poiId) : undefined;
+            return (
+              <View style={[styles.card, item.kind === 'question' && styles.qCard]}>
+                <Text style={[styles.cardKind, item.kind === 'detour' && { color: colors.good }]}>{KIND_LABEL[item.kind]}</Text>
+                <Text style={styles.cardText}>{item.text}</Text>
+                {item.kind !== 'question' ? (
+                  <View style={styles.cardActions}>
+                    <Pressable onPress={() => speak(item.text, settings.lang, true)}>
+                      <Text style={styles.action}>Nochmal vorlesen</Text>
+                    </Pressable>
+                    {poi && item.kind !== 'answer' ? (
+                      <Pressable onPress={() => walk.more(poi)}>
+                        <Text style={styles.action}>Mehr dazu</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            );
+          }}
+        />
+
+        <View style={styles.inputBar}>
+          <TextInput
+            style={styles.input}
+            value={question}
+            onChangeText={setQuestion}
+            placeholder="Frag mich etwas zu diesem Ort …"
+            placeholderTextColor={colors.muted}
+            onSubmitEditing={() => send()}
+            returnKeyType="send"
+          />
+          <MicButton lang={settings.lang} onPartial={setQuestion} onFinal={(t) => send(t)} />
+          <Pressable onPress={() => send()} style={styles.sendBtn} accessibilityLabel="Senden">
+            <Text style={styles.sendText}>➤</Text>
+          </Pressable>
+        </View>
+      </KeyboardAvoidingView>
+
+      <SettingsSheet visible={showSettings} settings={settings} onChange={updateSettings} onClose={() => setShowSettings(false)} />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
+  title: { color: colors.text, fontSize: 24, fontWeight: '800' },
+  sub: { color: colors.muted, fontSize: 13, marginTop: 2 },
+  note: { color: colors.accent, fontSize: 12, marginTop: 2 },
+  iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  iconText: { color: colors.text, fontSize: 22 },
+  address: { color: colors.muted, fontSize: 13, paddingHorizontal: 16, marginTop: 4 },
+  controls: { paddingHorizontal: 16, paddingTop: 12 },
+  startBtn: { backgroundColor: colors.accent, borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
+  stopBtn: { backgroundColor: colors.cardAlt, borderWidth: 1, borderColor: colors.border },
+  startText: { color: colors.text, fontSize: 17, fontWeight: '700' },
+  quickRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  quick: { flex: 1, backgroundColor: colors.card, borderRadius: 12, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
+  quickText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  status: { color: colors.muted, paddingHorizontal: 16, marginTop: 10, fontSize: 13 },
+  chips: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
+  chip: { backgroundColor: colors.card, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, maxWidth: 200, borderWidth: 1, borderColor: colors.border },
+  chipText: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  chipSub: { color: colors.muted, fontSize: 11 },
+  empty: { color: colors.muted, fontSize: 15, lineHeight: 22, textAlign: 'center', marginTop: 30, paddingHorizontal: 20 },
+  card: { backgroundColor: colors.card, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: colors.border },
+  qCard: { backgroundColor: colors.cardAlt, alignSelf: 'flex-end', maxWidth: '85%' },
+  cardKind: { color: colors.accent, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 },
+  cardText: { color: colors.text, fontSize: 16, lineHeight: 23 },
+  cardActions: { flexDirection: 'row', gap: 18, marginTop: 8 },
+  action: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  inputBar: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.bg },
+  input: { flex: 1, backgroundColor: colors.card, color: colors.text, borderRadius: 23, paddingHorizontal: 16, paddingVertical: 12, fontSize: 15, borderWidth: 1, borderColor: colors.border },
+  sendBtn: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  sendText: { color: '#1b1205', fontSize: 18, fontWeight: '800' },
+});

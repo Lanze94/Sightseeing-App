@@ -1,0 +1,73 @@
+{
+  "expo": {
+    "name": "Stadtflüsterer",
+    "slug": "stadtfluesterer",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.lanze94.stadtfluesterer",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0f1720",
+        "foregroundImage": "./assets/icon.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.lanze94.stadtfluesterer",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "RECORD_AUDIO"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "name": "Stadtflüsterer",
+      "shortName": "Stadtflüsterer",
+      "themeColor": "#0f1720",
+      "backgroundColor": "#0f1720",
+      "display": "standalone",
+      "lang": "de"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Damit ich dir erzählen kann, was du gerade siehst, brauche ich deinen Standort, solange die App offen ist."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Damit du mir Fragen stellen kannst, ohne zu tippen.",
+          "speechRecognitionPermission": "Damit ich deine gesprochenen Fragen verstehe."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26,
+            "kotlinVersion": "2.2.21"
+          }
+        }
+      ]
+    ],
+    "backgroundColor": "#0f1720",
+    "experiments": {
+      "baseUrl": "/Sightseeing-App"
+    },
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0f1720"
+    }
+  }
+}
