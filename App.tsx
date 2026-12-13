@@ -1,10 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,7 +20,9 @@ import { SettingsSheet } from './src/components/SettingsSheet';
 import { distance } from './src/geo';
 import type { Narration } from './src/narrator';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from './src/settings';
-import { speak, stopSpeaking } from './src/speech';
+import { repeatLast, speak, stopSpeaking, unlockSpeech } from './src/speech';
+import { useHandsFree } from './src/useHandsFree';
+import { parseUtterance } from './src/voiceCommands';
 import { colors } from './src/theme';
 import { useWalk } from './src/useWalk';
 
@@ -44,6 +48,8 @@ function Main() {
   const [showSettings, setShowSettings] = useState(false);
   const [question, setQuestion] = useState('');
   const walk = useWalk(settings);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const lastGuideAt = useRef(0);
 
   useEffect(() => {
     loadSettings().then(setSettings);
@@ -64,10 +70,84 @@ function Main() {
   }, [walk.pois, walk.position]);
 
   const send = (text?: string) => {
-    const q = (text ?? question).trim();
+    // iOS dictation can fill the field without a change event: fall back to the DOM value.
+    const domValue = Platform.OS === 'web' ? ((inputRef.current as unknown as { value?: string })?.value ?? '') : '';
+    const q = (text ?? (question || domValue)).trim();
     if (!q) return;
+    unlockSpeech();
     setQuestion('');
+    // Close the keyboard so the answer is visible.
+    inputRef.current?.blur();
+    Keyboard.dismiss();
+    if (Platform.OS === 'web' && inputRef.current) (inputRef.current as unknown as { value: string }).value = '';
     walk.ask(q);
+  };
+
+  // Follow-up window: right after the guide said something, no wake word is needed.
+  useEffect(() => {
+    if (walk.feed[0] && walk.feed[0].kind !== 'question') lastGuideAt.current = Date.now();
+  }, [walk.feed]);
+
+  const onUtterance = useCallback(
+    (text: string, meta: { whileSpeaking: boolean }) => {
+      const cmd = parseUtterance(text, {
+        whileSpeaking: meta.whileSpeaking,
+        needWake: settings.wakeWord,
+        inConversation: Date.now() - lastGuideAt.current < 30_000,
+      });
+      switch (cmd.type) {
+        case 'ignore':
+          return;
+        case 'stop':
+          stopSpeaking();
+          return;
+        case 'repeat':
+          repeatLast();
+          return;
+        case 'more':
+          stopSpeaking();
+          walk.moreLast();
+          return;
+        case 'whatsHere':
+          stopSpeaking();
+          walk.whatsHere();
+          return;
+        case 'pause':
+          stopSpeaking();
+          walk.setMuted(true);
+          speak('Okay, ich bin still. Sag „weiter“, wenn ich wieder erzählen soll.', settings.lang, true);
+          return;
+        case 'resume':
+          walk.setMuted(false);
+          speak('Gerne, ich erzähle wieder.', settings.lang, true);
+          return;
+        case 'endWalk':
+          handsFree.disable();
+          walk.stop();
+          return;
+        case 'question':
+          stopSpeaking();
+          if (!cmd.text) {
+            speak('Ja?', settings.lang, true);
+            lastGuideAt.current = Date.now();
+            return;
+          }
+          walk.ask(cmd.text);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [settings.wakeWord, settings.lang, walk.moreLast, walk.whatsHere, walk.setMuted, walk.ask, walk.stop],
+  );
+  const handsFree = useHandsFree({ lang: settings.lang, onUtterance });
+
+  const startWalk = async () => {
+    // Start listening inside the tap so iOS allows the microphone.
+    if (settings.handsFree) handsFree.enable();
+    await walk.start();
+  };
+  const stopWalk = () => {
+    handsFree.disable();
+    walk.stop();
   };
 
   const cost = walk.usage.costUsd;
@@ -97,7 +177,7 @@ function Main() {
 
         <View style={styles.controls}>
           <Pressable
-            onPress={walk.walking ? walk.stop : walk.start}
+            onPress={walk.walking ? stopWalk : startWalk}
             style={[styles.startBtn, walk.walking && styles.stopBtn]}
           >
             <Text style={styles.startText}>{walk.walking ? 'Spaziergang beenden' : 'Spaziergang starten'}</Text>
@@ -110,8 +190,25 @@ function Main() {
               <Pressable onPress={stopSpeaking} style={styles.quick}>
                 <Text style={styles.quickText}>Ruhe bitte</Text>
               </Pressable>
+              <Pressable
+                onPress={handsFree.active ? handsFree.disable : handsFree.enable}
+                style={[styles.quick, handsFree.active && styles.quickOn]}
+              >
+                <Text style={styles.quickText}>{handsFree.active ? 'Gespräch an' : 'Gespräch aus'}</Text>
+              </Pressable>
             </View>
           ) : null}
+          {handsFree.active ? (
+            <Text style={styles.listening} numberOfLines={2}>
+              {handsFree.heard
+                ? `„${handsFree.heard}“`
+                : settings.wakeWord
+                  ? 'Ich höre zu. Sprich mich mit „Guide, …“ an.'
+                  : 'Ich höre zu. Frag einfach drauflos, „Stopp“ unterbricht mich.'}
+              {walk.muted ? ' (Fun Facts pausiert, sag „weiter“)' : ''}
+            </Text>
+          ) : null}
+          {handsFree.error ? <Text style={styles.note}>{handsFree.error}</Text> : null}
         </View>
 
         {walk.status ? <Text style={styles.status}>{walk.status}</Text> : null}
@@ -169,6 +266,7 @@ function Main() {
 
         <View style={styles.inputBar}>
           <TextInput
+            ref={inputRef}
             style={styles.input}
             value={question}
             onChangeText={setQuestion}
@@ -177,7 +275,7 @@ function Main() {
             onSubmitEditing={() => send()}
             returnKeyType="send"
           />
-          <MicButton lang={settings.lang} onPartial={setQuestion} onFinal={(t) => send(t)} />
+          {handsFree.active ? null : <MicButton lang={settings.lang} onPartial={setQuestion} onFinal={(t) => send(t)} />}
           <Pressable onPress={() => send()} style={styles.sendBtn} accessibilityLabel="Senden">
             <Text style={styles.sendText}>➤</Text>
           </Pressable>
@@ -204,6 +302,8 @@ const styles = StyleSheet.create({
   startText: { color: colors.text, fontSize: 17, fontWeight: '700' },
   quickRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
   quick: { flex: 1, backgroundColor: colors.card, borderRadius: 12, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
+  quickOn: { borderColor: colors.good, backgroundColor: '#163a2b' },
+  listening: { color: colors.good, fontSize: 13, marginTop: 10 },
   quickText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   status: { color: colors.muted, paddingHorizontal: 16, marginTop: 10, fontSize: 13 },
   chips: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },

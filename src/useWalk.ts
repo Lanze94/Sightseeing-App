@@ -68,7 +68,10 @@ export function useWalk(settings: Settings) {
     busy: false,
     backend: 'none' as Backend,
     chat: [] as ChatTurn[],
+    muted: false,
+    lastPoiId: null as string | null,
   });
+  const [muted, setMutedState] = useState(false);
   useEffect(() => {
     r.current.settings = settings;
     let cancelled = false;
@@ -93,6 +96,7 @@ export function useWalk(settings: Settings) {
 
   const push = useCallback((n: Omit<Narration, 'id' | 'at'>, say = true) => {
     const item: Narration = { ...n, id: newId(), at: Date.now() };
+    if (n.poiId) r.current.lastPoiId = n.poiId;
     setFeed((f) => [item, ...f].slice(0, 100));
     if (say && r.current.settings.voice && n.kind !== 'question') {
       speak(n.text, r.current.settings.lang, n.kind === 'answer');
@@ -153,6 +157,7 @@ export function useWalk(settings: Settings) {
     }
     const now = Date.now();
     const pace = pacing(s.settings.talk);
+    if (s.muted) return;
     if (now - s.lastNarration < pace.minGapMs) return;
     if (await isSpeaking()) return;
     const h = currentHeading();
@@ -262,6 +267,23 @@ export function useWalk(settings: Settings) {
 
   useEffect(() => () => cleanup.current.forEach((fn) => fn()), []);
 
+  /** Questions also work before a walk is started: get a position fix and places once. */
+  const ensurePosition = useCallback(async () => {
+    const s = r.current;
+    if (s.position) return;
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') return;
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const p = { lat: loc.coords.latitude, lon: loc.coords.longitude };
+      s.position = p;
+      setPosition(p);
+      await refreshPlaces(p);
+    } catch {
+      // answer without location
+    }
+  }, [refreshPlaces]);
+
   /** Ask a follow-up question (text or dictated). */
   const ask = useCallback(
     async (question: string) => {
@@ -271,6 +293,7 @@ export function useWalk(settings: Settings) {
       push({ kind: 'question', text: q }, false);
       await run(async () => {
         try {
+          await ensurePosition();
           const out = await answer(q, s.chat, { me: s.position, heading: currentHeading(), pois: s.pois, address: s.address }, s.settings, s.backend);
           addUsage(out.usage);
           s.chat = [...s.chat, { role: 'user' as const, content: q }, { role: 'assistant' as const, content: out.text }].slice(-10);
@@ -280,7 +303,7 @@ export function useWalk(settings: Settings) {
         }
       });
     },
-    [push, run],
+    [push, run, ensurePosition],
   );
 
   /** "Tell me more" about a place. */
@@ -324,7 +347,22 @@ export function useWalk(settings: Settings) {
     });
   }, [push, run]);
 
+  /** "Mehr dazu" for the place mentioned last. */
+  const moreLast = useCallback(async () => {
+    const id = r.current.lastPoiId;
+    const poi = id ? r.current.pois.find((p) => p.id === id) : undefined;
+    if (poi) await more(poi);
+    else push({ kind: 'info', text: 'Zu welchem Ort? Ich habe gerade noch keinen erwähnt.' });
+  }, [more, push]);
+
+  /** Pause / resume the proactive fun facts (questions still work). */
+  const setMuted = useCallback((m: boolean) => {
+    r.current.muted = m;
+    setMutedState(m);
+    if (!m) r.current.lastNarration = 0;
+  }, []);
+
   const describe = useCallback((poi: Poi) => (position ? describeDirection(position, poi, heading, settings.lang).text : ''), [position, heading, settings.lang]);
 
-  return { walking, start, stop, position, heading, pois, address, feed, busy, status, ai, usage, ask, more, whatsHere, describe };
+  return { walking, start, stop, muted, setMuted, moreLast, position, heading, pois, address, feed, busy, status, ai, usage, ask, more, whatsHere, describe };
 }
