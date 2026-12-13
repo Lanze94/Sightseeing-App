@@ -3,6 +3,8 @@ import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Te
 import { CLAUDE_MODELS, type AiMode, type Settings, type Talkativeness } from '../settings';
 import { colors } from '../theme';
 
+export const APP_VERSION = '0.2 (Gesprächsmodus)';
+
 type Props = {
   visible: boolean;
   settings: Settings;
@@ -104,6 +106,17 @@ export function SettingsSheet({ visible, settings, onClose, onChange }: Props) {
             <Text style={styles.optionText}>Umweg-Tipps („wenn du rechts abbiegst …“)</Text>
             <Switch value={settings.detours} onValueChange={(v) => set('detours', v)} />
           </View>
+          <View style={styles.switchRow}>
+            <Text style={styles.optionText}>Gesprächsmodus beim Start (freihändig: ich höre zu, Fragen gehen automatisch raus)</Text>
+            <Switch value={settings.handsFree} onValueChange={(v) => set('handsFree', v)} />
+          </View>
+          <View style={styles.switchRow}>
+            <Text style={styles.optionText}>Nur reagieren, wenn ich „Guide, …“ sage (für laute Orte)</Text>
+            <Switch value={settings.wakeWord} onValueChange={(v) => set('wakeWord', v)} />
+          </View>
+          <Text style={styles.hint}>
+            Sprachbefehle: „Stopp“, „Mehr dazu“, „Nochmal“, „Was ist das hier?“, „Pause“ / „Weiter“, „Spaziergang beenden“.
+          </Text>
           <Text style={styles.label}>Sprache</Text>
           <Segmented
             value={settings.lang}
@@ -114,7 +127,7 @@ export function SettingsSheet({ visible, settings, onClose, onChange }: Props) {
             ]}
           />
           <Text style={[styles.hint, { marginTop: 24 }]}>
-            Ortsdaten: © OpenStreetMap-Mitwirkende, Wikipedia (CC BY-SA). {Platform.OS === 'web' ? 'Web-Version.' : ''}
+            Version {APP_VERSION}. Ortsdaten: © OpenStreetMap-Mitwirkende, Wikipedia (CC BY-SA). {Platform.OS === 'web' ? 'Web-Version.' : ''}
           </Text>
         </ScrollView>
       </View>

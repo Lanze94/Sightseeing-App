@@ -12,6 +12,10 @@ export type Settings = {
   claudeModel: string;
   talk: Talkativeness;
   detours: boolean;
+  /** Listen all the time while walking; questions are sent when you pause. */
+  handsFree: boolean;
+  /** In hands-free mode only react when addressed ("Guide, …"). */
+  wakeWord: boolean;
 };
 
 export const CLAUDE_MODELS: { id: string; label: string; inPerM: number; outPerM: number }[] = [
@@ -28,6 +32,8 @@ export const DEFAULT_SETTINGS: Settings = {
   claudeModel: 'claude-haiku-5-5',
   talk: 'normal',
   detours: true,
+  handsFree: true,
+  wakeWord: false,
 };
 
 const KEY = 'stadtfuehrer.settings.v1';

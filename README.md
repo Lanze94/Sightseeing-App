@@ -8,6 +8,17 @@ Dein KI-Stadtführer fürs Handy. Solange die App offen ist, schaut sie, wo du b
 
 Es funktioniert in jeder Stadt ohne Vorbereitung. Die Ortsdaten kommen kostenlos von **Wikipedia** und **OpenStreetMap**.
 
+## Gesprächsmodus (freihändig)
+
+Beim Start eines Spaziergangs hört die App dauerhaft zu (abschaltbar über „Gespräch an/aus“ oder in den Einstellungen). Du redest einfach, sobald du eine Pause machst, geht die Frage automatisch raus, und die Antwort wird vorgelesen. Ideal mit AirPods und dem Handy in der Tasche.
+
+- Rückfragen direkt nach einer Erzählung brauchen kein Weckwort („Wer hat das gebaut?“).
+- Während der Guide spricht, reagiert er nur auf **„Stopp“** oder wenn du ihn mit **„Guide, …“** ansprichst (sonst würde er sich selbst hören).
+- Sprachbefehle: „Stopp“, „Mehr dazu“, „Nochmal“, „Was ist das hier?“, „Pause“ / „Weiter“ (Fun Facts an/aus), „Spaziergang beenden“.
+- Für laute Orte: Einstellung „Nur reagieren, wenn ich ‚Guide, …‘ sage“.
+
+Grenzen der Web-Version in Safari: Der Bildschirm muss an bleiben (die App verhindert das automatische Sperren). Wird das iPhone gesperrt oder Safari in den Hintergrund geschickt, pausieren Zuhören, Vorlesen und Standort. Eine installierte App (Variante B) könnte mit gesperrtem Bildschirm weiterlaufen; dafür muss noch Hintergrund-Audio und -Standort eingebaut werden.
+
 ## KI: drei Stufen
 
 | Stufe | Was du brauchst | Kosten | Qualität |

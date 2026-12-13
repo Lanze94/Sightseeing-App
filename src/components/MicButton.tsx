@@ -14,19 +14,30 @@ type Props = {
 export function MicButton({ lang, onPartial, onFinal }: Props) {
   const [listening, setListening] = useState(false);
   const last = useRef('');
+  // Only react to recognition sessions this button started (hands-free mode uses the same module).
+  const mine = useRef(false);
 
-  useSpeechRecognitionEvent('start', () => setListening(true));
+  useSpeechRecognitionEvent('start', () => {
+    if (mine.current) setListening(true);
+  });
   useSpeechRecognitionEvent('end', () => {
+    if (!mine.current) return;
+    mine.current = false;
     setListening(false);
     if (last.current) onFinal(last.current);
     last.current = '';
   });
   useSpeechRecognitionEvent('result', (e) => {
+    if (!mine.current) return;
     const t = e.results[0]?.transcript ?? '';
     last.current = t;
     onPartial(t);
   });
-  useSpeechRecognitionEvent('error', () => setListening(false));
+  useSpeechRecognitionEvent('error', () => {
+    if (!mine.current) return;
+    mine.current = false;
+    setListening(false);
+  });
 
   const toggle = async () => {
     if (listening) {
@@ -37,8 +48,10 @@ export function MicButton({ lang, onPartial, onFinal }: Props) {
     try {
       const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!perm.granted) return;
+      mine.current = true;
       ExpoSpeechRecognitionModule.start({ lang: lang === 'de' ? 'de-DE' : 'en-US', interimResults: true, continuous: false });
     } catch {
+      mine.current = false;
       setListening(false);
     }
   };
