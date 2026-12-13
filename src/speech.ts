@@ -42,7 +42,17 @@ export function speak(text: string, lang: Lang, interrupt = false) {
   lastText = text;
   lastLang = lang;
   setPending(pending + 1);
-  const done = () => setPending(pending - 1);
+  let finished = false;
+  // iOS sometimes never reports the end of an utterance (or never starts it):
+  // don't stay "speaking" forever, or the microphone would ignore everything.
+  const maxMs = 2500 + clean(text).length * 90;
+  const guard = setTimeout(() => done(), maxMs);
+  const done = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(guard);
+    setPending(pending - 1);
+  };
   Speech.speak(clean(text), {
     language: VOICE_LANG[lang],
     rate: 1.0,

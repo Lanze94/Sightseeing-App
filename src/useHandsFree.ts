@@ -1,7 +1,12 @@
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import type { Lang } from './settings';
-import { speakingRecently } from './speech';
+import { onSpeakingChange, speakingNow, speakingRecently } from './speech';
+
+// In Safari the speech output stays silent while the microphone is open,
+// so on the web we stop listening while the guide talks.
+const PAUSE_WHILE_SPEAKING = Platform.OS === 'web';
 
 export type HandsFreeState = 'off' | 'listening' | 'paused' | 'error';
 
@@ -38,6 +43,7 @@ export function useHandsFree({ lang, onUtterance }: Options) {
   const [state, setState] = useState<HandsFreeState>('off');
   const [heard, setHeard] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [lastEvent, setLastEvent] = useState('');
   const r = useRef({ enabled: false, running: false, timer: null as ReturnType<typeof setTimeout> | null, lang, onUtterance });
 
   useEffect(() => {
@@ -59,6 +65,7 @@ export function useHandsFree({ lang, onUtterance }: Options) {
     const start = () => {
       const s = r.current;
       if (!s.enabled || s.running) return;
+      if (PAUSE_WHILE_SPEAKING && speakingNow()) return; // restarted when speech ends
       s.running = true;
       try {
         ExpoSpeechRecognitionModule.start({
@@ -85,7 +92,10 @@ export function useHandsFree({ lang, onUtterance }: Options) {
   const schedule = ctl.schedule;
 
   useSpeechRecognitionEvent('start', () => {
-    if (r.current.enabled) setState('listening');
+    if (r.current.enabled) {
+      setState('listening');
+      setLastEvent('Höre zu …');
+    }
   });
   useSpeechRecognitionEvent('result', (e) => {
     const t = e.results[0]?.transcript ?? '';
@@ -94,7 +104,8 @@ export function useHandsFree({ lang, onUtterance }: Options) {
       return;
     }
     setHeard('');
-    if (t.trim()) r.current.onUtterance(t.trim(), { whileSpeaking: speakingRecently() });
+    if (t.trim()) setLastEvent(`Verstanden: „${t.trim()}“`);
+    if (t.trim()) r.current.onUtterance(t.trim(), { whileSpeaking: PAUSE_WHILE_SPEAKING ? false : speakingRecently() });
   });
   useSpeechRecognitionEvent('end', () => {
     r.current.running = false;
@@ -110,6 +121,7 @@ export function useHandsFree({ lang, onUtterance }: Options) {
       setError(e.error === 'language-not-supported' ? 'Spracherkennung für diese Sprache nicht verfügbar.' : 'Mikrofon oder Spracherkennung nicht erlaubt.');
       return;
     }
+    if (e.error !== 'no-speech' && e.error !== 'aborted') setLastEvent(`Mikrofon: ${e.error}`);
     // no-speech, network, interrupted …: just try again
     schedule(e.error === 'no-speech' ? 200 : 1500);
   });
@@ -122,6 +134,28 @@ export function useHandsFree({ lang, onUtterance }: Options) {
     }, 4000);
     return () => clearInterval(id);
   }, [state, startRecognition]);
+
+  // Pause the microphone while the guide talks (web), resume right after.
+  useEffect(
+    () =>
+      onSpeakingChange((speaking) => {
+        const s = r.current;
+        if (!s.enabled || !PAUSE_WHILE_SPEAKING) return;
+        if (speaking) {
+          setLastEvent('Ich spreche …');
+          if (s.running) {
+            try {
+              ExpoSpeechRecognitionModule.abort();
+            } catch {
+              // ignore
+            }
+          }
+        } else {
+          schedule(250);
+        }
+      }),
+    [schedule],
+  );
 
   const enable = useCallback(async () => {
     setError(null);
@@ -157,5 +191,5 @@ export function useHandsFree({ lang, onUtterance }: Options) {
 
   useEffect(() => () => disable(), [disable]);
 
-  return { state, heard, error, enable, disable, active: state === 'listening' };
+  return { state, heard, error, lastEvent, setLastEvent, enable, disable, active: state === 'listening' };
 }
