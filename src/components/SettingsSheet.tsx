@@ -3,7 +3,7 @@ import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Te
 import { CLAUDE_MODELS, type AiMode, type Settings, type Talkativeness } from '../settings';
 import { colors } from '../theme';
 
-export const APP_VERSION = '0.2 (Gesprächsmodus)';
+export const APP_VERSION = '0.3';
 
 type Props = {
   visible: boolean;

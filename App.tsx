@@ -141,9 +141,12 @@ function Main() {
   const handsFree = useHandsFree({ lang: settings.lang, onUtterance });
 
   const startWalk = async () => {
-    // Start listening inside the tap so iOS allows the microphone.
+    unlockSpeech();
+    // walk.start() speaks the greeting right away (inside the tap, which unlocks audio on iOS);
+    // listening begins once the greeting is finished.
+    const started = walk.start();
     if (settings.handsFree) handsFree.enable();
-    await walk.start();
+    await started;
   };
   const stopWalk = () => {
     handsFree.disable();
@@ -168,6 +171,15 @@ function Main() {
             <Text style={styles.iconText}>⚙︎</Text>
           </Pressable>
         </View>
+
+        {walk.ai.backend === 'none' && settings.aiMode !== 'off' ? (
+          <Pressable onPress={() => setShowSettings(true)}>
+            <Text style={styles.keyHint}>
+              Kein Claude-Schlüssel in dieser App gespeichert, deshalb nur Wikipedia-Texte.
+              {Platform.OS === 'web' ? ' Achtung: Die App auf dem Home-Bildschirm speichert ihn getrennt von Safari.' : ''} Hier tippen zum Eintragen.
+            </Text>
+          </Pressable>
+        ) : null}
 
         {walk.address ? (
           <Text style={styles.address} numberOfLines={1}>
@@ -203,9 +215,16 @@ function Main() {
               {handsFree.heard
                 ? `„${handsFree.heard}“`
                 : settings.wakeWord
-                  ? 'Ich höre zu. Sprich mich mit „Guide, …“ an.'
-                  : 'Ich höre zu. Frag einfach drauflos, „Stopp“ unterbricht mich.'}
+                  ? 'Gespräch an. Sprich mich mit „Guide, …“ an.'
+                  : Platform.OS === 'web'
+                    ? 'Gespräch an. Frag einfach drauflos, ich antworte, sobald du eine Pause machst.'
+                    : 'Gespräch an. Frag einfach drauflos, „Stopp“ unterbricht mich.'}
               {walk.muted ? ' (Fun Facts pausiert, sag „weiter“)' : ''}
+            </Text>
+          ) : null}
+          {handsFree.active || walk.busy ? (
+            <Text style={styles.debug} numberOfLines={1}>
+              Status: {walk.busy ? 'Denke nach …' : handsFree.lastEvent || '…'}
             </Text>
           ) : null}
           {handsFree.error ? <Text style={styles.note}>{handsFree.error}</Text> : null}
@@ -303,6 +322,8 @@ const styles = StyleSheet.create({
   quickRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
   quick: { flex: 1, backgroundColor: colors.card, borderRadius: 12, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
   quickOn: { borderColor: colors.good, backgroundColor: '#163a2b' },
+  debug: { color: colors.muted, fontSize: 12, marginTop: 4 },
+  keyHint: { color: colors.accent, fontSize: 13, paddingHorizontal: 16, marginTop: 6, lineHeight: 18 },
   listening: { color: colors.good, fontSize: 13, marginTop: 10 },
   quickText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   status: { color: colors.muted, paddingHorizontal: 16, marginTop: 10, fontSize: 13 },
